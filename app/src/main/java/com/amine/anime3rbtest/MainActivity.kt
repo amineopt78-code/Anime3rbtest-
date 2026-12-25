@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Anime3rbTestApp() {
+    val context = LocalContext.current
     var episodeUrl by remember { mutableStateOf("") }
     var animeId by remember { mutableStateOf("anime3rb_test") }
     var episodeId by remember { mutableStateOf("episode_test") }
@@ -146,7 +148,7 @@ private fun Anime3rbTestApp() {
                                 scope.launch {
                                     try {
                                         withContext(Dispatchers.IO) {
-                                            FirestoreEpisodeRepository(this@Anime3rbTestAppContext.context).saveAnime3rbPage(
+                                            FirestoreEpisodeRepository(context).saveAnime3rbPage(
                                                 animeId.trim(), episodeId.trim(), inspectedPage!!, selectedQuality
                                             )
                                         }
