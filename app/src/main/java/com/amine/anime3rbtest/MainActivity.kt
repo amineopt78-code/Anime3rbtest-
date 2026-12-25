@@ -273,6 +273,16 @@ private fun Vid3rbInspectorPanel() {
                                     appendLine(report.message)
                                     appendLine("HTTP: ${report.statusCode}")
                                     appendLine("العنوان: ${report.title}")
+                                    if (report.responseHeaders.isNotEmpty()) {
+                                        appendLine()
+                                        appendLine("ترويسات الاستجابة الآمنة:")
+                                        report.responseHeaders.forEach { appendLine(it) }
+                                    }
+                                    if (report.responsePreview.isNotBlank()) {
+                                        appendLine()
+                                        appendLine("مقتطف من رد الخادم:")
+                                        appendLine(report.responsePreview)
+                                    }
                                     if (report.description.isNotBlank()) appendLine("الوصف: ${report.description}")
                                     appendLine("عناصر video: ${report.videoElementCount}")
                                     appendLine("عناصر source: ${report.sourceElementCount}")
