@@ -60,8 +60,8 @@ object Anime3rbRenderedInspector {
             }
 
             fun diagnosticsText(): String =
-                if (requestDiagnostics.isEmpty()) "\\nطلبات المشغّل: لم يُسجّل WebView أخطاء HTTP فرعية."
-                else "\\nتشخيص طلبات المشغّل:\\n" + requestDiagnostics.joinToString("\\n")
+                if (requestDiagnostics.isEmpty()) "\nطلبات المشغّل: لم يُسجّل WebView أخطاء HTTP فرعية."
+                else "\nتشخيص طلبات المشغّل:\n" + requestDiagnostics.joinToString("\n")
 
             fun complete(result: RenderedInspection) {
                 if (finished) return
