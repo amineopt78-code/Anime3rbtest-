@@ -109,6 +109,9 @@ private fun Anime3rbTestApp() {
                                     val page = withContext(Dispatchers.IO) {
                                         Anime3rbPageInspector.inspect(episodeUrl)
                                     }
+                                    val rendered = withContext(Dispatchers.Main) {
+                                        Anime3rbRenderedInspector.inspect(context, page.finalUrl)
+                                    }
                                     inspectedPage = page
                                     result = buildString {
                                         appendLine(page.message)
@@ -118,9 +121,13 @@ private fun Anime3rbTestApp() {
                                         appendLine("الجودة المختارة: $selectedQuality")
                                         appendLine("الرابط النهائي للصفحة: ${page.finalUrl}")
                                         appendLine()
-                                        appendLine("روابط الإطارات:")
-                                        if (page.iframeUrls.isEmpty()) appendLine("لا توجد روابط iframe ظاهرة.")
-                                        else page.iframeUrls.forEachIndexed { index, url ->
+                                        appendLine("نتيجة فحص DOM بعد تشغيل JavaScript:")
+                                        appendLine(rendered.message)
+                                        val allFrames = (page.iframeUrls + rendered.iframeUrls).distinct()
+                                        appendLine()
+                                        appendLine("روابط iframe الظاهرة:")
+                                        if (allFrames.isEmpty()) appendLine("لم تظهر روابط iframe.")
+                                        else allFrames.forEachIndexed { index, url ->
                                             appendLine("${index + 1}. $url")
                                         }
                                     }
