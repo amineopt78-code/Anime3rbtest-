@@ -40,7 +40,7 @@ object Anime3rbRenderedInspector {
             }
 
             val mainHandler = Handler(Looper.getMainLooper())
-            val webView = WebView(context.applicationContext)
+            val webView = WebView(context)
             var finished = false
             var pageLoadedAt = 0L
             var lastDiagnostic = "لم يكتمل تحميل الصفحة داخل WebView."
@@ -71,7 +71,6 @@ object Anime3rbRenderedInspector {
                 loadsImagesAutomatically = true
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
-                userAgentString = userAgentString
             }
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
