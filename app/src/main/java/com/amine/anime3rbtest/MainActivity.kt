@@ -23,6 +23,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +42,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun isSupportedPlayerUrl(url: String): Boolean = runCatching {
+    val uri = java.net.URI(url)
+    uri.scheme.equals("https", true) && uri.host.equals("video.vid3rb.com", true)
+}.getOrDefault(false)
+
+@Composable
 private fun Anime3rbTestApp() {
     val context = LocalContext.current
     var episodeUrl by remember { mutableStateOf("") }
@@ -47,6 +58,7 @@ private fun Anime3rbTestApp() {
     var isLoading by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var inspectedPage by remember { mutableStateOf<PageInspection?>(null) }
+    var playerUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val qualities = listOf("1080p", "720p", "480p", "360p", "240p")
 
@@ -103,6 +115,7 @@ private fun Anime3rbTestApp() {
                         if (!isLoading && !isSaving) {
                             isLoading = true
                             inspectedPage = null
+                            playerUrl = null
                             result = "جارٍ تحميل صفحة الحلقة..."
                             scope.launch {
                                 try {
@@ -113,6 +126,7 @@ private fun Anime3rbTestApp() {
                                         Anime3rbRenderedInspector.inspect(context, page.finalUrl)
                                     }
                                     inspectedPage = page
+                                    playerUrl = rendered.iframeUrls.firstOrNull { isSupportedPlayerUrl(it) }
                                     result = buildString {
                                         appendLine(page.message)
                                         appendLine()
@@ -146,7 +160,41 @@ private fun Anime3rbTestApp() {
                     else Text("تحليل صفحة الحلقة")
                 }
 
-                if (inspectedPage != null) {
+                if (playerUrl != null && playerUrl != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { playerUrl = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("إغلاق المشغّل والعودة") }
+                    val activePlayerUrl = playerUrl!!
+                    val playerWebView = remember(activePlayerUrl) {
+                        WebView(context).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.loadsImagesAutomatically = true
+                            settings.mediaPlaybackRequiresUserGesture = true
+                            CookieManager.getInstance().setAcceptCookie(true)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            webChromeClient = WebChromeClient()
+                            webViewClient = WebViewClient()
+                            loadUrl(activePlayerUrl)
+                        }
+                    }
+                    DisposableEffect(playerWebView) {
+                        onDispose {
+                            playerWebView.stopLoading()
+                            playerWebView.destroy()
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("مشغّل الحلقة", style = MaterialTheme.typography.titleMedium)
+                    AndroidView(
+                        factory = { playerWebView },
+                        modifier = Modifier.fillMaxWidth().height(260.dp)
+                    )
+                }
+
+                if (inspectedPage != null && playerUrl == null) {
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = {
