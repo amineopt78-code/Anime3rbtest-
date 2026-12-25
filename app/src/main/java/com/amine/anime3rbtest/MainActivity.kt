@@ -38,9 +38,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Anime3rbTestApp() {
     var episodeUrl by remember { mutableStateOf("") }
+    var animeId by remember { mutableStateOf("anime3rb_test") }
+    var episodeId by remember { mutableStateOf("episode_test") }
     var selectedQuality by remember { mutableStateOf("720p") }
     var result by remember { mutableStateOf("أدخل رابط صفحة حلقة Anime3rb ثم اضغط تحليل الصفحة.") }
     var isLoading by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+    var inspectedPage by remember { mutableStateOf<PageInspection?>(null) }
     val scope = rememberCoroutineScope()
     val qualities = listOf("1080p", "720p", "480p", "360p", "240p")
 
@@ -52,14 +56,30 @@ private fun Anime3rbTestApp() {
             ) {
                 Text("Anime3rb Test", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(8.dp))
-                Text("اختبار قراءة صفحة الحلقة ومعلومات التضمين العامة.")
+                Text("فحص صفحة الحلقة وحفظ بياناتها التجريبية في Firestore.")
                 Spacer(Modifier.height(20.dp))
                 OutlinedTextField(
                     value = episodeUrl,
-                    onValueChange = { episodeUrl = it },
+                    onValueChange = { episodeUrl = it; inspectedPage = null },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("رابط صفحة الحلقة") },
                     placeholder = { Text("https://anime3rb.com/episode/...") },
+                    singleLine = true
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = animeId,
+                    onValueChange = { animeId = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("معرّف الأنمي في Firestore") },
+                    singleLine = true
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = episodeId,
+                    onValueChange = { episodeId = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("معرّف الحلقة في Firestore") },
                     singleLine = true
                 )
                 Spacer(Modifier.height(16.dp))
@@ -78,15 +98,17 @@ private fun Anime3rbTestApp() {
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = {
-                        if (!isLoading) {
+                        if (!isLoading && !isSaving) {
                             isLoading = true
+                            inspectedPage = null
                             result = "جارٍ تحميل صفحة الحلقة..."
                             scope.launch {
-                                result = try {
+                                try {
                                     val page = withContext(Dispatchers.IO) {
                                         Anime3rbPageInspector.inspect(episodeUrl)
                                     }
-                                    buildString {
+                                    inspectedPage = page
+                                    result = buildString {
                                         appendLine(page.message)
                                         appendLine()
                                         appendLine("العنوان: ${page.title}")
@@ -99,22 +121,50 @@ private fun Anime3rbTestApp() {
                                         else page.iframeUrls.forEachIndexed { index, url ->
                                             appendLine("${index + 1}. $url")
                                         }
-                                        appendLine()
-                                        append("هذه مرحلة فحص HTML فقط؛ لا نتجاوز تسجيل الدخول أو CAPTCHA أو DRM ولا نستخرج روابط محمية.")
                                     }
                                 } catch (error: Exception) {
-                                    "فشل التحليل: ${error.message ?: "خطأ غير معروف"}"
+                                    result = "فشل التحليل: ${error.message ?: "خطأ غير معروف"}"
                                 } finally {
                                     isLoading = false
                                 }
                             }
                         }
                     },
-                    enabled = !isLoading && episodeUrl.isNotBlank(),
+                    enabled = !isLoading && !isSaving && episodeUrl.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (isLoading) CircularProgressIndicator()
                     else Text("تحليل صفحة الحلقة")
+                }
+
+                if (inspectedPage != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            if (!isSaving) {
+                                isSaving = true
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            FirestoreEpisodeRepository(this@Anime3rbTestAppContext.context).saveAnime3rbPage(
+                                                animeId.trim(), episodeId.trim(), inspectedPage!!, selectedQuality
+                                            )
+                                        }
+                                        result += "\\n\\nتم حفظ بيانات الحلقة والسيرفر في Firestore بنجاح."
+                                    } catch (error: Exception) {
+                                        result += "\\n\\nتعذّر الحفظ: ${error.message ?: "خطأ غير معروف"}"
+                                    } finally {
+                                        isSaving = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isSaving && !isLoading && animeId.isNotBlank() && episodeId.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isSaving) CircularProgressIndicator()
+                        else Text("حفظ بيانات الحلقة في Firestore")
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -122,7 +172,7 @@ private fun Anime3rbTestApp() {
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "المرحلة الحالية: قراءة عنوان الصفحة والوصف وروابط iframe المعلنة علنًا. ربط AW Player يأتي بعد التأكد من شكل البيانات.",
+                    "Firestore يحتاج ملف google-services.json من مشروع Firebase. لا تحفظ أي بيانات تشغيل محمية أو روابط تتطلب تجاوز قيود الوصول.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
