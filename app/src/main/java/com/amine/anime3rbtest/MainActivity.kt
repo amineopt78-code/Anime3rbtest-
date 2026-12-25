@@ -68,7 +68,9 @@ private fun Anime3rbTestApp() {
                 verticalArrangement = Arrangement.Top
             ) {
                 Text("Anime3rb Test", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
+                Vid3rbInspectorPanel()
+                Spacer(Modifier.height(16.dp))
                 Text("فحص صفحة الحلقة وحفظ بياناتها التجريبية في Firestore.")
                 Spacer(Modifier.height(20.dp))
                 OutlinedTextField(
@@ -232,6 +234,76 @@ private fun Anime3rbTestApp() {
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun Vid3rbInspectorPanel() {
+    var playerPageUrl by remember { mutableStateOf("") }
+    var reportText by remember { mutableStateOf("هذا فاحص مستقل لصفحات video.vid3rb.com، ولا يغيّر فاحص Anime3rb.") }
+    var isInspecting by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            Text("فاحص صفحة المشغّل (Vid3rb)", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = playerPageUrl,
+                onValueChange = { playerPageUrl = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("رابط صفحة video.vid3rb.com") },
+                placeholder = { Text("https://video.vid3rb.com/player/...") },
+                singleLine = true
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    if (!isInspecting) {
+                        isInspecting = true
+                        reportText = "جارٍ فحص صفحة المشغّل..."
+                        scope.launch {
+                            try {
+                                val report = withContext(Dispatchers.IO) {
+                                    Vid3rbPlayerInspector.inspect(playerPageUrl)
+                                }
+                                reportText = buildString {
+                                    appendLine(report.message)
+                                    appendLine("HTTP: ${report.statusCode}")
+                                    appendLine("العنوان: ${report.title}")
+                                    if (report.description.isNotBlank()) appendLine("الوصف: ${report.description}")
+                                    appendLine("عناصر video: ${report.videoElementCount}")
+                                    appendLine("عناصر source: ${report.sourceElementCount}")
+                                    appendLine()
+                                    appendLine("ملفات JavaScript الخارجية:")
+                                    if (report.scriptUrls.isEmpty()) appendLine("لا توجد ملفات ظاهرة.")
+                                    else report.scriptUrls.forEach { appendLine(it) }
+                                    appendLine()
+                                    appendLine("إطارات iframe الثابتة:")
+                                    if (report.iframeUrls.isEmpty()) appendLine("لا توجد إطارات ظاهرة.")
+                                    else report.iframeUrls.forEach { appendLine(it) }
+                                    appendLine()
+                                    appendLine("معاينة بنية HTML (بعد حذف السكربتات وروابط الموارد):")
+                                    appendLine(report.htmlPreview)
+                                }
+                            } catch (error: Exception) {
+                                reportText = "فشل فحص صفحة المشغّل: ${error.message ?: "خطأ غير معروف"}"
+                            } finally {
+                                isInspecting = false
+                            }
+                        }
+                    }
+                },
+                enabled = !isInspecting && playerPageUrl.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isInspecting) CircularProgressIndicator()
+                else Text("فحص صفحة المشغّل")
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(reportText, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
