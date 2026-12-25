@@ -15,15 +15,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.net.URI
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,98 +39,93 @@ class MainActivity : ComponentActivity() {
 private fun Anime3rbTestApp() {
     var episodeUrl by remember { mutableStateOf("") }
     var selectedQuality by remember { mutableStateOf("720p") }
-    var result by remember { mutableStateOf("أدخل رابط صفحة حلقة لاختبار تنسيقه.") }
-
+    var result by remember { mutableStateOf("أدخل رابط صفحة حلقة Anime3rb ثم اضغط تحليل الصفحة.") }
+    var isLoading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val qualities = listOf("1080p", "720p", "480p", "360p", "240p")
 
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.Top
             ) {
                 Text("Anime3rb Test", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(8.dp))
-                Text("بيئة مستقلة لاختبار روابط الحلقات والجودات.")
+                Text("اختبار قراءة صفحة الحلقة ومعلومات التضمين العامة.")
                 Spacer(Modifier.height(20.dp))
-
                 OutlinedTextField(
                     value = episodeUrl,
                     onValueChange = { episodeUrl = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("رابط صفحة الحلقة") },
-                    placeholder = { Text("https://...") },
-                    singleLine = false
+                    placeholder = { Text("https://anime3rb.com/episode/...") },
+                    singleLine = true
                 )
-
                 Spacer(Modifier.height(16.dp))
-                Text("الجودة", style = MaterialTheme.typography.titleMedium)
+                Text("الجودة المطلوبة", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     qualities.take(3).forEach { quality ->
-                        FilterChip(
-                            selected = selectedQuality == quality,
-                            onClick = { selectedQuality = quality },
-                            label = { Text(quality) }
-                        )
+                        FilterChip(selectedQuality == quality, { selectedQuality = quality }, label = { Text(quality) })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     qualities.drop(3).forEach { quality ->
-                        FilterChip(
-                            selected = selectedQuality == quality,
-                            onClick = { selectedQuality = quality },
-                            label = { Text(quality) }
-                        )
+                        FilterChip(selectedQuality == quality, { selectedQuality = quality }, label = { Text(quality) })
                     }
                 }
-
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = {
-                        result = validateEpisodeUrl(episodeUrl, selectedQuality)
+                        if (!isLoading) {
+                            isLoading = true
+                            result = "جارٍ تحميل صفحة الحلقة..."
+                            scope.launch {
+                                result = try {
+                                    val page = withContext(Dispatchers.IO) {
+                                        Anime3rbPageInspector.inspect(episodeUrl)
+                                    }
+                                    buildString {
+                                        appendLine(page.message)
+                                        appendLine()
+                                        appendLine("العنوان: ${page.title}")
+                                        if (page.description.isNotBlank()) appendLine("الوصف: ${page.description}")
+                                        appendLine("الجودة المختارة: $selectedQuality")
+                                        appendLine("الرابط النهائي للصفحة: ${page.finalUrl}")
+                                        appendLine()
+                                        appendLine("روابط الإطارات:")
+                                        if (page.iframeUrls.isEmpty()) appendLine("لا توجد روابط iframe ظاهرة.")
+                                        else page.iframeUrls.forEachIndexed { index, url ->
+                                            appendLine("${index + 1}. $url")
+                                        }
+                                        appendLine()
+                                        append("هذه مرحلة فحص HTML فقط؛ لا نتجاوز تسجيل الدخول أو CAPTCHA أو DRM ولا نستخرج روابط محمية.")
+                                    }
+                                } catch (error: Exception) {
+                                    "فشل التحليل: ${error.message ?: "خطأ غير معروف"}"
+                                } finally {
+                                    isLoading = false
+                                }
+                            }
+                        }
                     },
+                    enabled = !isLoading && episodeUrl.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("اختبار الرابط")
+                    if (isLoading) CircularProgressIndicator()
+                    else Text("تحليل صفحة الحلقة")
                 }
-
                 Spacer(Modifier.height(16.dp))
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = result,
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
+                    Text(result, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
                 }
-
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "ملاحظة: هذه النسخة تتحقق من بنية الرابط فقط؛ لم نضف محلّل الفيديو بعد.",
+                    "المرحلة الحالية: قراءة عنوان الصفحة والوصف وروابط iframe المعلنة علنًا. ربط AW Player يأتي بعد التأكد من شكل البيانات.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         }
-    }
-}
-
-private fun validateEpisodeUrl(rawUrl: String, quality: String): String {
-    return try {
-        val uri = URI(rawUrl.trim())
-        val host = uri.host?.lowercase().orEmpty()
-        val validHost = host == "anime3rb.com" || host.endsWith(".anime3rb.com")
-        val validPath = Regex("^/episode/[^/]+/[^/]+/?$").matches(uri.path.orEmpty())
-        val validScheme = uri.scheme.equals("https", ignoreCase = true)
-
-        if (validScheme && validHost && validPath) {
-            "الرابط صالح مبدئياً.\nالجودة المختارة: $quality\n\nلم يتم استخراج رابط الفيديو النهائي في هذه المرحلة."
-        } else {
-            "الرابط لا يطابق الصيغة المتوقعة لصفحة الحلقة. تحقق من الرابط."
-        }
-    } catch (_: Exception) {
-        "تعذّر قراءة الرابط. تأكد أنه رابط HTTPS كامل."
     }
 }
