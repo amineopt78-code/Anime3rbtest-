@@ -44,6 +44,24 @@ object Anime3rbRenderedInspector {
             var finished = false
             var pageLoadedAt = 0L
             var lastDiagnostic = "لم يكتمل تحميل الصفحة داخل WebView."
+            val requestDiagnostics = mutableListOf<String>()
+
+            fun safeRequestLabel(url: String): String = runCatching {
+                val uri = URI(url)
+                val host = uri.host ?: "نطاق غير معروف"
+                val pathOnly = uri.path.orEmpty().take(120)
+                "$host$pathOnly"
+            }.getOrDefault("عنوان طلب غير قابل للقراءة")
+
+            fun addRequestDiagnostic(message: String) {
+                if (requestDiagnostics.size < 12 && message !in requestDiagnostics) {
+                    requestDiagnostics.add(message)
+                }
+            }
+
+            fun diagnosticsText(): String =
+                if (requestDiagnostics.isEmpty()) "\\nطلبات المشغّل: لم يُسجّل WebView أخطاء HTTP فرعية."
+                else "\\nتشخيص طلبات المشغّل:\\n" + requestDiagnostics.joinToString("\\n")
 
             fun complete(result: RenderedInspection) {
                 if (finished) return
@@ -195,6 +213,10 @@ object Anime3rbRenderedInspector {
                     request: WebResourceRequest,
                     error: android.webkit.WebResourceError
                 ) {
+                    if (!request.isForMainFrame) {
+                        addRequestDiagnostic("تعذّر تحميل مورد فرعي: ${safeRequestLabel(request.url.toString())} (رمز الخطأ ${error.errorCode}).")
+                        return
+                    }
                     if (request.isForMainFrame) {
                         complete(RenderedInspection(
                             emptyList(),
@@ -208,12 +230,20 @@ object Anime3rbRenderedInspector {
                     request: WebResourceRequest,
                     errorResponse: android.webkit.WebResourceResponse
                 ) {
-                    if (request.isForMainFrame && errorResponse.statusCode >= 400) {
-                        complete(RenderedInspection(
-                            emptyList(),
-                            "رفض الخادم تحميل الصفحة داخل WebView (HTTP ${errorResponse.statusCode})."
-                        ))
+                    if (errorResponse.statusCode < 400) return
+
+                    val label = safeRequestLabel(request.url.toString())
+                    val mime = errorResponse.mimeType ?: "غير معروف"
+                    if (!request.isForMainFrame) {
+                        addRequestDiagnostic("HTTP ${errorResponse.statusCode} — $label — MIME: $mime")
+                        return
                     }
+
+                    complete(RenderedInspection(
+                        emptyList(),
+                        "رفض الخادم تحميل الصفحة الرئيسية داخل WebView (HTTP ${errorResponse.statusCode})." +
+                            diagnosticsText()
+                    ))
                 }
             }
 
