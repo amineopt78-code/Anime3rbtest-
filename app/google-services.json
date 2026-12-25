@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "594102667302",
+    "project_id": "anime3rbtest",
+    "storage_bucket": "anime3rbtest.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:594102667302:android:d22e168d8f7bc9bbe0bee7",
+        "android_client_info": {
+          "package_name": "com.amine.anime3rbtest"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAt83tYfnJBO3rvj9M_X1_3T2tCIdqyfW4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
