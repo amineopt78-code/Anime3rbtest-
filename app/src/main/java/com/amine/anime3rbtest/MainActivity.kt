@@ -58,6 +58,7 @@ private fun Anime3rbTestApp() {
     var isSaving by remember { mutableStateOf(false) }
     var inspectedPage by remember { mutableStateOf<PageInspection?>(null) }
     var playerUrl by remember { mutableStateOf<String?>(null) }
+    var viewedPageUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val qualities = listOf("1080p", "720p", "480p", "360p", "240p")
 
@@ -81,6 +82,16 @@ private fun Anime3rbTestApp() {
                     placeholder = { Text("https://anime3rb.com/episode/...") },
                     singleLine = true
                 )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        playerUrl = null
+                        viewedPageUrl = episodeUrl.trim()
+                    },
+                    enabled = isAnime3rbPageUrl(episodeUrl.trim()),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("مشاهدة الحلقة داخل صفحة الموقع") }
+                viewedPageUrl?.let { url -> EpisodePageViewer(url) { viewedPageUrl = null } }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = animeId,
@@ -244,6 +255,7 @@ private fun Vid3rbInspectorPanel() {
     var playerPageUrl by remember { mutableStateOf("") }
     var reportText by remember { mutableStateOf("هذا فاحص مستقل لصفحات video.vid3rb.com، ولا يغيّر فاحص Anime3rb.") }
     var isInspecting by remember { mutableStateOf(false) }
+    var webViewUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -269,25 +281,7 @@ private fun Vid3rbInspectorPanel() {
                                 val report = withContext(Dispatchers.IO) {
                                     Vid3rbPlayerInspector.inspect(playerPageUrl)
                                 }
-                                reportText = buildString {
-                                    appendLine(report.message)
-                                    appendLine("HTTP: ${report.statusCode}")
-                                    appendLine("العنوان: ${report.title}")
-                                    if (report.description.isNotBlank()) appendLine("الوصف: ${report.description}")
-                                    appendLine("عناصر video: ${report.videoElementCount}")
-                                    appendLine("عناصر source: ${report.sourceElementCount}")
-                                    appendLine()
-                                    appendLine("ملفات JavaScript الخارجية:")
-                                    if (report.scriptUrls.isEmpty()) appendLine("لا توجد ملفات ظاهرة.")
-                                    else report.scriptUrls.forEach { appendLine(it) }
-                                    appendLine()
-                                    appendLine("إطارات iframe الثابتة:")
-                                    if (report.iframeUrls.isEmpty()) appendLine("لا توجد إطارات ظاهرة.")
-                                    else report.iframeUrls.forEach { appendLine(it) }
-                                    appendLine()
-                                    appendLine("معاينة بنية HTML (بعد حذف السكربتات وروابط الموارد):")
-                                    appendLine(report.htmlPreview)
-                                }
+                                reportText = report.toDisplayText()
                             } catch (error: Exception) {
                                 reportText = "فشل فحص صفحة المشغّل: ${error.message ?: "خطأ غير معروف"}"
                             } finally {
@@ -302,6 +296,17 @@ private fun Vid3rbInspectorPanel() {
                 if (isInspecting) CircularProgressIndicator()
                 else Text("فحص صفحة المشغّل")
             }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    webViewUrl = if (webViewUrl == null) playerPageUrl.trim() else null
+                },
+                enabled = webViewUrl != null || Vid3rbPlayerInspector.isAllowed(playerPageUrl.trim()),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (webViewUrl == null) "فحص عبر WebView" else "إغلاق فحص WebView")
+            }
+            webViewUrl?.let { url -> key(url) { Vid3rbWebViewDiagnostic(url) } }
             Spacer(Modifier.height(8.dp))
             Text(reportText, style = MaterialTheme.typography.bodySmall)
         }
