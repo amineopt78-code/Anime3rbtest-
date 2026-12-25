@@ -58,6 +58,7 @@ private fun Anime3rbTestApp() {
     var isSaving by remember { mutableStateOf(false) }
     var inspectedPage by remember { mutableStateOf<PageInspection?>(null) }
     var playerUrl by remember { mutableStateOf<String?>(null) }
+    var viewedPageUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val qualities = listOf("1080p", "720p", "480p", "360p", "240p")
 
@@ -81,6 +82,16 @@ private fun Anime3rbTestApp() {
                     placeholder = { Text("https://anime3rb.com/episode/...") },
                     singleLine = true
                 )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        playerUrl = null
+                        viewedPageUrl = episodeUrl.trim()
+                    },
+                    enabled = isAnime3rbPageUrl(episodeUrl.trim()),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("مشاهدة الحلقة داخل صفحة الموقع") }
+                viewedPageUrl?.let { url -> EpisodePageViewer(url) { viewedPageUrl = null } }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = animeId,
