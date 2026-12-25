@@ -41,7 +41,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
 private fun isSupportedPlayerUrl(url: String): Boolean = runCatching {
     val uri = java.net.URI(url)
     uri.scheme.equals("https", true) && uri.host.equals("video.vid3rb.com", true)
@@ -160,7 +159,7 @@ private fun Anime3rbTestApp() {
                     else Text("تحليل صفحة الحلقة")
                 }
 
-                if (playerUrl != null && playerUrl != null) {
+                if (playerUrl != null) {
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { playerUrl = null },
