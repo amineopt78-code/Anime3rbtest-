@@ -244,6 +244,7 @@ private fun Vid3rbInspectorPanel() {
     var playerPageUrl by remember { mutableStateOf("") }
     var reportText by remember { mutableStateOf("هذا فاحص مستقل لصفحات video.vid3rb.com، ولا يغيّر فاحص Anime3rb.") }
     var isInspecting by remember { mutableStateOf(false) }
+    var webViewUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -269,25 +270,7 @@ private fun Vid3rbInspectorPanel() {
                                 val report = withContext(Dispatchers.IO) {
                                     Vid3rbPlayerInspector.inspect(playerPageUrl)
                                 }
-                                reportText = buildString {
-                                    appendLine(report.message)
-                                    appendLine("HTTP: ${report.statusCode}")
-                                    appendLine("العنوان: ${report.title}")
-                                    if (report.description.isNotBlank()) appendLine("الوصف: ${report.description}")
-                                    appendLine("عناصر video: ${report.videoElementCount}")
-                                    appendLine("عناصر source: ${report.sourceElementCount}")
-                                    appendLine()
-                                    appendLine("ملفات JavaScript الخارجية:")
-                                    if (report.scriptUrls.isEmpty()) appendLine("لا توجد ملفات ظاهرة.")
-                                    else report.scriptUrls.forEach { appendLine(it) }
-                                    appendLine()
-                                    appendLine("إطارات iframe الثابتة:")
-                                    if (report.iframeUrls.isEmpty()) appendLine("لا توجد إطارات ظاهرة.")
-                                    else report.iframeUrls.forEach { appendLine(it) }
-                                    appendLine()
-                                    appendLine("معاينة بنية HTML (بعد حذف السكربتات وروابط الموارد):")
-                                    appendLine(report.htmlPreview)
-                                }
+                                reportText = report.toDisplayText()
                             } catch (error: Exception) {
                                 reportText = "فشل فحص صفحة المشغّل: ${error.message ?: "خطأ غير معروف"}"
                             } finally {
@@ -302,6 +285,17 @@ private fun Vid3rbInspectorPanel() {
                 if (isInspecting) CircularProgressIndicator()
                 else Text("فحص صفحة المشغّل")
             }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    webViewUrl = if (webViewUrl == null) playerPageUrl.trim() else null
+                },
+                enabled = webViewUrl != null || Vid3rbPlayerInspector.isAllowed(playerPageUrl.trim()),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (webViewUrl == null) "فحص عبر WebView" else "إغلاق فحص WebView")
+            }
+            webViewUrl?.let { url -> key(url) { Vid3rbWebViewDiagnostic(url) } }
             Spacer(Modifier.height(8.dp))
             Text(reportText, style = MaterialTheme.typography.bodySmall)
         }
