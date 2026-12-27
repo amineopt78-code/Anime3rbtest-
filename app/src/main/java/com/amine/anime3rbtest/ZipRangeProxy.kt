@@ -95,6 +95,7 @@ internal object MediaFireZipRangeInspector {
         val localName = decodeName(localHeader.copyOfRange(30, 30 + nameLength), localFlags)
         require(localName == mp4.name) { "اسم الملف في الترويسة المحلية لا يطابق الفهرس." }
         val videoOffset = localHeaderEnd
+        var videoRangeStatus = tail.status
         require(videoOffset + mp4.compressedSize <= centralOffset) {
             "محتوى MP4 يتجاوز منطقة بيانات ZIP."
         }
@@ -107,6 +108,7 @@ internal object MediaFireZipRangeInspector {
                 "bytes=$videoOffset-${videoOffset + 11}",
                 expectedTotal = tail.totalLength
             )
+            videoRangeStatus = firstBytes.status
             require(firstBytes.bytes.size >= 12 &&
                 String(firstBytes.bytes, 4, 4, Charsets.US_ASCII) == "ftyp") {
                 "المدخل المحدد لا يحمل ترويسة MP4 متوقعة."
@@ -125,7 +127,7 @@ internal object MediaFireZipRangeInspector {
             compressionMethod = mp4.method,
             videoLength = mp4.uncompressedSize,
             videoOffset = videoOffset,
-            rangeStatus = firstBytes.status
+            rangeStatus = videoRangeStatus
         )
     }
 
