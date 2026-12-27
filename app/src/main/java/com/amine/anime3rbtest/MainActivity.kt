@@ -71,6 +71,8 @@ private fun Anime3rbTestApp() {
                 Spacer(Modifier.height(12.dp))
                 Vid3rbInspectorPanel()
                 Spacer(Modifier.height(16.dp))
+                ZipMp4TestPanel()
+                Spacer(Modifier.height(16.dp))
                 Text("فحص صفحة الحلقة وحفظ بياناتها التجريبية في Firestore.")
                 Spacer(Modifier.height(20.dp))
                 OutlinedTextField(
