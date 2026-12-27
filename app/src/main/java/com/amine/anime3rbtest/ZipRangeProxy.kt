@@ -66,8 +66,8 @@ internal object MediaFireZipRangeInspector {
             ?: error("لم يُعثر على ملف MP4 داخل فهرس ZIP.")
 
         require((mp4.flags and 1) == 0) { "ملف MP4 داخل ZIP مشفّر؛ لا يمكن فحصه بهذه الطريقة." }
-        require(mp4.compressedSize in 1L..MAX_VIDEO_BYTES && mp4.uncompressedSize == mp4.compressedSize) {
-            "حجم MP4 غير صالح أو يتجاوز حد الاختبار."
+        require(mp4.compressedSize in 1L..MAX_VIDEO_BYTES && mp4.uncompressedSize in 1L..MAX_VIDEO_BYTES) {
+            "حجم MP4 المضغوط أو الأصلي غير صالح أو يتجاوز حد الاختبار."
         }
         require(mp4.compressedSize + mp4.localHeaderOffset <= centralOffset) {
             "بيانات MP4 تتداخل مع فهرس ZIP أو تتجاوز حدوده."
@@ -98,15 +98,23 @@ internal object MediaFireZipRangeInspector {
         require(videoOffset + mp4.compressedSize <= centralOffset) {
             "محتوى MP4 يتجاوز منطقة بيانات ZIP."
         }
-
-        val firstBytes = requestRange(
-            direct,
-            "bytes=$videoOffset-${videoOffset + 11}",
-            expectedTotal = tail.totalLength
-        )
-        require(firstBytes.bytes.size >= 12 &&
-            String(firstBytes.bytes, 4, 4, Charsets.US_ASCII) == "ftyp") {
-            "المدخل المحدد لا يحمل ترويسة MP4 متوقعة."
+        if (mp4.method == 0) {
+            require(mp4.compressedSize == mp4.uncompressedSize) {
+                "أحجام STORE غير متطابقة في فهرس ZIP."
+            }
+            val firstBytes = requestRange(
+                direct,
+                "bytes=$videoOffset-${videoOffset + 11}",
+                expectedTotal = tail.totalLength
+            )
+            require(firstBytes.bytes.size >= 12 &&
+                String(firstBytes.bytes, 4, 4, Charsets.US_ASCII) == "ftyp") {
+                "المدخل المحدد لا يحمل ترويسة MP4 متوقعة."
+            }
+        } else {
+            require(mp4.method == 8) {
+                "طريقة ضغط ZIP غير مدعومة: ${mp4.method}."
+            }
         }
 
         return ZipMp4Inspection(
@@ -370,7 +378,7 @@ internal class ZipMp4RangeServer(private val inspection: ZipMp4Inspection) :
             }
         } catch (error: Exception) {
             newFixedLengthResponse(
-                Response.Status.BAD_GATEWAY,
+                Response.Status.INTERNAL_ERROR,
                 "text/plain; charset=utf-8",
                 "Upstream Range error: ${error.message ?: "unknown"}"
             )
