@@ -8,6 +8,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.util.Locale
 
@@ -27,12 +28,16 @@ internal data class ZipMp4Inspection(
 internal object MediaFireZipRangeInspector {
     private const val MAX_TAIL_BYTES = 65_557
     private const val MAX_CENTRAL_DIRECTORY_BYTES = 16L * 1024L * 1024L
-    private const val MAX_VIDEO_BYTES = 2L * 1024L * 1024L * 1024L
+    private const val MAX_VIDEO_BYTES = 0xfffffffeL
     private val contentRangePattern = Regex("bytes (\\d+)-(\\d+)/(\\d+)", RegexOption.IGNORE_CASE)
 
     fun inspect(rawShareUrl: String): ZipMp4Inspection {
         val share = validateShareUrl(rawShareUrl)
-        val direct = resolvePublicDownloadUrl(share)
+        return inspectDirect(share.toString(), resolvePublicDownloadUrl(share))
+    }
+
+    /** Reusable for any direct URL that honours Range; no MediaFire specifics here. */
+    fun inspectDirect(shareUrl: String, direct: URL): ZipMp4Inspection {
         val tail = requestRange(direct, "bytes=-$MAX_TAIL_BYTES")
         val eocdIndex = findEocd(tail.bytes)
         val eocd = tail.bytes
@@ -120,7 +125,7 @@ internal object MediaFireZipRangeInspector {
         }
 
         return ZipMp4Inspection(
-            shareUrl = share.toString(),
+            shareUrl = shareUrl,
             directUrl = direct,
             archiveLength = tail.totalLength,
             entryName = mp4.name,
@@ -251,13 +256,13 @@ internal object MediaFireZipRangeInspector {
         for (i in bytes.size - 22 downTo 0) {
             if (u32(bytes, i) == 0x06054b50L) {
                 val commentLength = u16(bytes, i + 20)
-                if (i + 22 + commentLength <= bytes.size) return i
+                if (i + 22 + commentLength == bytes.size) return i
             }
         }
         error("لم نعثر على نهاية فهرس ZIP في آخر 65,557 بايت.")
     }
 
-    private fun validateShareUrl(raw: String): URL {
+    fun validateShareUrl(raw: String): URL {
         val uri = URI(raw.trim())
         require(uri.scheme.equals("https", true)) { "استخدم رابط HTTPS." }
         require(uri.host.equals("mediafire.com", true) || uri.host.equals("www.mediafire.com", true)) {
@@ -269,7 +274,7 @@ internal object MediaFireZipRangeInspector {
         return uri.toURL()
     }
 
-    private fun resolvePublicDownloadUrl(shareUrl: URL): URL {
+    fun resolvePublicDownloadUrl(shareUrl: URL): URL {
         val document = Jsoup.connect(shareUrl.toString())
             .userAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             .timeout(25_000)
@@ -291,8 +296,10 @@ internal object MediaFireZipRangeInspector {
     }
 
     private fun decodeName(bytes: ByteArray, flags: Int): String {
-        val charset = if ((flags and (1 shl 11)) != 0) Charsets.UTF_8 else Charset.forName("IBM437")
-        return String(bytes, charset)
+        if ((flags and (1 shl 11)) != 0) return String(bytes, Charsets.UTF_8)
+        // Many tools write UTF-8 (e.g. Arabic names) without setting the flag.
+        return runCatching { Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString() }
+            .getOrElse { String(bytes, Charset.forName("IBM437")) }
     }
 
     private fun u16(bytes: ByteArray, offset: Int): Int =
@@ -302,8 +309,26 @@ internal object MediaFireZipRangeInspector {
         (u16(bytes, offset).toLong()) or (u16(bytes, offset + 2).toLong() shl 16)
 }
 
-internal class ZipMp4RangeServer(private val inspection: ZipMp4Inspection) :
-    NanoHTTPD("127.0.0.1", 0) {
+internal class ZipMp4RangeServer(
+    private val inspection: ZipMp4Inspection,
+    private val refreshUrl: () -> URL = {
+        MediaFireZipRangeInspector.resolvePublicDownloadUrl(
+            MediaFireZipRangeInspector.validateShareUrl(inspection.shareUrl)
+        )
+    }
+) : NanoHTTPD("127.0.0.1", 0) {
+
+    @Volatile private var directUrl: URL = inspection.directUrl
+
+    private fun openRange(url: URL, start: Long, end: Long): HttpURLConnection =
+        (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 45_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("Range", "bytes=$start-$end")
+        }
 
     override fun serve(session: IHTTPSession): Response {
         if (session.method != Method.GET && session.method != Method.HEAD) {
@@ -327,11 +352,11 @@ internal class ZipMp4RangeServer(private val inspection: ZipMp4Inspection) :
             return newFixedLengthResponse(
                 if (partial) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
                 "video/mp4",
-                null,
+                // Empty stream, not null: null makes NanoHTTPD report Content-Length 0.
+                java.io.ByteArrayInputStream(ByteArray(0)),
                 length
             ).apply {
                 addHeader("Accept-Ranges", "bytes")
-                addHeader("Content-Length", length.toString())
                 if (partial) addHeader("Content-Range", "bytes $start-$end/$total")
             }
         }
@@ -339,15 +364,15 @@ internal class ZipMp4RangeServer(private val inspection: ZipMp4Inspection) :
         return try {
             val upstreamStart = inspection.videoOffset + start
             val upstreamEnd = inspection.videoOffset + end
-            val connection = (inspection.directUrl.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 45_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-                setRequestProperty("Accept-Encoding", "identity")
-                setRequestProperty("Range", "bytes=$upstreamStart-$upstreamEnd")
+            var connection = openRange(directUrl, upstreamStart, upstreamEnd)
+            var code = connection.responseCode
+            if (code == 403 || code == 404 || code == 410) {
+                // The temporary direct link expired: resolve the public share page once more.
+                connection.disconnect()
+                directUrl = refreshUrl()
+                connection = openRange(directUrl, upstreamStart, upstreamEnd)
+                code = connection.responseCode
             }
-            val code = connection.responseCode
             if (code != HttpURLConnection.HTTP_PARTIAL) {
                 connection.disconnect()
                 error("مصدر MediaFire لم يُرجع HTTP 206 أثناء البث (HTTP $code).")
@@ -363,7 +388,9 @@ internal class ZipMp4RangeServer(private val inspection: ZipMp4Inspection) :
             }
             val source = object : FilterInputStream(connection.inputStream) {
                 override fun close() {
-                    try { super.close() } finally { connection.disconnect() }
+                    // Disconnect first so an abandoned seek does not drain the rest of the range.
+                    connection.disconnect()
+                    runCatching { super.close() }
                 }
             }
             newFixedLengthResponse(
@@ -373,7 +400,6 @@ internal class ZipMp4RangeServer(private val inspection: ZipMp4Inspection) :
                 length
             ).apply {
                 addHeader("Accept-Ranges", "bytes")
-                addHeader("Content-Length", length.toString())
                 addHeader("Content-Disposition", "inline; filename=video.mp4")
                 addHeader("Cache-Control", "no-store")
                 if (partial) addHeader("Content-Range", "bytes $start-$end/$total")

@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import fi.iki.elonen.NanoHTTPD
@@ -60,6 +62,12 @@ fun ZipMp4TestPanel() {
         }
     }
     DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                status = "خطأ في التشغيل (${error.errorCodeName}): تحقق من الاتصال ثم أعد فحص الرابط."
+            }
+        }
+        player?.addListener(listener)
         onDispose { player?.release() }
     }
 
@@ -107,12 +115,6 @@ fun ZipMp4TestPanel() {
                                         append("لا يمكن تمرير بيانات DEFLATE مباشرة إلى ExoPlayer. لم يتم تنزيل الفيديو.")
                                     }
                                 } else {
-                                    val localServer = ZipMp4RangeServer(report)
-                                    withContext(Dispatchers.IO) {
-                                        localServer.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
-                                    }
-                                    server = localServer
-                                    streamUrl = "http://127.0.0.1:${localServer.listeningPort}/video.mp4"
                                     status = buildString {
                                         appendLine("نجح الفحص الأولي.")
                                         appendLine("ملف ZIP يدعم Range: نعم (HTTP ${report.rangeStatus})")
@@ -122,7 +124,7 @@ fun ZipMp4TestPanel() {
                                         appendLine("حجم الفيديو: ${report.videoLength / (1024 * 1024)} MB")
                                         appendLine("موضع الفيديو داخل ZIP: ${report.videoOffset}")
                                         appendLine()
-                                        append("بدأ الوسيط المحلي. جرّب التشغيل والتقديم؛ كل طلب فيديو سيُحوّل إلى Range على MediaFire.")
+                                        append("اضغط «بدء التشغيل».")
                                     }
                                 }
                             } catch (error: Exception) {
@@ -137,8 +139,30 @@ fun ZipMp4TestPanel() {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (busy) CircularProgressIndicator()
-                else Text("فحص ZIP وتشغيله دون تنزيل")
+                else Text("فحص الرابط")
             }
+            Button(
+                onClick = {
+                    val report = inspection ?: return@Button
+                    busy = true
+                    scope.launch {
+                        try {
+                            val localServer = ZipMp4RangeServer(report)
+                            withContext(Dispatchers.IO) {
+                                localServer.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+                            }
+                            server = localServer
+                            streamUrl = "http://127.0.0.1:${localServer.listeningPort}/video.mp4"
+                        } catch (error: Exception) {
+                            status = "تعذّر بدء الوسيط المحلي: ${error.message}"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = !busy && streamUrl == null && inspection?.isStored == true,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("بدء التشغيل") }
             Text(status, style = MaterialTheme.typography.bodySmall)
             inspection?.let { report ->
                 Text(
