@@ -20,7 +20,9 @@ internal data class ZipMp4Inspection(
     val compressionMethod: Int,
     val videoLength: Long,
     val videoOffset: Long,
-    val rangeStatus: Int
+    val rangeStatus: Int,
+    val crc32: Long = -1L,
+    val videoCompressedLength: Long = videoLength
 ) {
     val isStored: Boolean get() = compressionMethod == 0
 }
@@ -132,7 +134,9 @@ internal object MediaFireZipRangeInspector {
             compressionMethod = mp4.method,
             videoLength = mp4.uncompressedSize,
             videoOffset = videoOffset,
-            rangeStatus = videoRangeStatus
+            rangeStatus = videoRangeStatus,
+            crc32 = mp4.crc32,
+            videoCompressedLength = mp4.compressedSize
         )
     }
 
@@ -142,7 +146,8 @@ internal object MediaFireZipRangeInspector {
         val method: Int,
         val compressedSize: Long,
         val uncompressedSize: Long,
-        val localHeaderOffset: Long
+        val localHeaderOffset: Long,
+        val crc32: Long
     )
 
     private fun parseCentralDirectory(bytes: ByteArray, expectedEntries: Int): List<CentralEntry> {
@@ -170,7 +175,7 @@ internal object MediaFireZipRangeInspector {
             val nameBytes = bytes.copyOfRange(cursor + 46, cursor + 46 + nameLength)
             val name = decodeName(nameBytes, flags)
             if (!name.endsWith("/") && name.lowercase(Locale.ROOT).endsWith(".mp4")) {
-                result += CentralEntry(name, flags, method, compressed, uncompressed, localOffset)
+                result += CentralEntry(name, flags, method, compressed, uncompressed, localOffset, u32(bytes, cursor + 16))
             }
             cursor = recordEnd
         }
@@ -315,7 +320,9 @@ internal class ZipMp4RangeServer(
         MediaFireZipRangeInspector.resolvePublicDownloadUrl(
             MediaFireZipRangeInspector.validateShareUrl(inspection.shareUrl)
         )
-    }
+    },
+    private val extractor: DeflateExtractor? = null,
+    private val path: String = "/video.mp4"
 ) : NanoHTTPD("127.0.0.1", 0) {
 
     @Volatile private var directUrl: URL = inspection.directUrl
@@ -334,7 +341,7 @@ internal class ZipMp4RangeServer(
         if (session.method != Method.GET && session.method != Method.HEAD) {
             return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED, "text/plain", "Method not allowed")
         }
-        if (session.uri != "/video.mp4") {
+        if (session.uri != path) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
         val total = inspection.videoLength
@@ -357,6 +364,23 @@ internal class ZipMp4RangeServer(
                 length
             ).apply {
                 addHeader("Accept-Ranges", "bytes")
+                if (partial) addHeader("Content-Range", "bytes $start-$end/$total")
+            }
+        }
+
+        if (extractor != null) {
+            // DEFLATE: serve from the growing temp file; reads block until the bytes exist.
+            if (extractor.error != null && extractor.available <= start) {
+                return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", extractor.error)
+            }
+            return newFixedLengthResponse(
+                if (partial) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
+                "video/mp4",
+                extractor.stream(start, length),
+                length
+            ).apply {
+                addHeader("Accept-Ranges", "bytes")
+                addHeader("Cache-Control", "no-store")
                 if (partial) addHeader("Content-Range", "bytes $start-$end/$total")
             }
         }
