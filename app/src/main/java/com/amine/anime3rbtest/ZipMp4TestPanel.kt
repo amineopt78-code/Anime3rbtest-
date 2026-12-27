@@ -53,7 +53,7 @@ fun ZipMp4TestPanel() {
     var streamUrl by remember { mutableStateOf<String?>(null) }
     var server by remember { mutableStateOf<LocalMp4Server?>(null) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(server) {
         onDispose { server?.stop() }
     }
 
@@ -225,7 +225,7 @@ private object MediaFireZipExtractor {
                     .toList()
                 require(candidates.isNotEmpty()) { "لم يتم العثور على ملف MP4 داخل الأرشيف." }
                 val entry = candidates.first()
-                require(entry.size in 1..MAX_VIDEO_BYTES) { "حجم ملف MP4 غير صالح أو أكبر من حد الاختبار." }
+                require(entry.size in 1L..MAX_VIDEO_BYTES) { "حجم ملف MP4 غير صالح أو أكبر من حد الاختبار." }
                 require(entry.compressedSize > 0L && entry.size / entry.compressedSize.coerceAtLeast(1L) <= 200L) {
                     "نسبة ضغط الملف مرتفعة بشكل غير آمن."
                 }
