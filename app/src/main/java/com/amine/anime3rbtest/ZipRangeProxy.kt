@@ -195,7 +195,7 @@ internal object MediaFireZipRangeInspector {
             connectTimeout = 20_000
             readTimeout = 30_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            setRequestProperty("User-Agent", "Mozilla/5.0")
             setRequestProperty("Accept", "*/*")
             setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("Range", range)
@@ -204,7 +204,7 @@ internal object MediaFireZipRangeInspector {
             val status = connection.responseCode
             require(status == HttpURLConnection.HTTP_PARTIAL) {
                 if (status == HttpURLConnection.HTTP_OK) {
-                    "MediaFire تجاهل Range وأعاد الملف كاملًا (HTTP 200). أوقفنا الطلب قبل تنزيل الأرشيف."
+                    "MediaFire تجاهل Range وأعاد الملف كاملًا (HTTP 200, ${connection.contentType}). أوقفنا الطلب قبل تنزيل الأرشيف."
                 } else {
                     "طلب Range إلى MediaFire فشل: HTTP $status."
                 }
@@ -276,7 +276,7 @@ internal object MediaFireZipRangeInspector {
 
     fun resolvePublicDownloadUrl(shareUrl: URL): URL {
         val document = Jsoup.connect(shareUrl.toString())
-            .userAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            .userAgent("Mozilla/5.0")
             .timeout(25_000)
             .followRedirects(true)
             .get()
@@ -325,7 +325,7 @@ internal class ZipMp4RangeServer(
             connectTimeout = 20_000
             readTimeout = 45_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            setRequestProperty("User-Agent", "Mozilla/5.0")
             setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("Range", "bytes=$start-$end")
         }
