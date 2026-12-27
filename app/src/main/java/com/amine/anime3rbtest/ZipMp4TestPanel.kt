@@ -149,7 +149,7 @@ fun ZipMp4TestPanel() {
             player?.let { activePlayer ->
                 Text("مشغّل Media3 ExoPlayer", style = MaterialTheme.typography.titleSmall)
                 AndroidView(
-                    factory = { PlayerView(context).apply { player = activePlayer } },
+                    factory = { PlayerView(context).apply { this.player = activePlayer } },
                     update = { it.player = activePlayer },
                     modifier = Modifier.fillMaxWidth().height(240.dp)
                 )
