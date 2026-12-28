@@ -42,7 +42,9 @@ data class SourcePlayLink(
     val url: String,
     val kind: PlayKind,
     val quality: Int?,
-    val headers: Map<String, String>
+    val headers: Map<String, String>,
+    val serverCode: String? = null,
+    val copyUrl: String? = null
 )
 
 // A provider can return partial results: links that resolved plus notes for
