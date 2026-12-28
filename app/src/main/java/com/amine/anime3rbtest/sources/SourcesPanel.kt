@@ -32,9 +32,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -49,6 +50,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private const val EPISODES_PREVIEW = 40
+
+// Servers (by code) that show a copy button next to them. Only AnimeWitcher fills serverCode/copyUrl.
+private val COPY_BUTTON_SERVERS = setOf("PD", "MF", "MF2", "GF")
 
 @Composable
 fun SourcesPanel() {
@@ -247,14 +251,14 @@ fun SourcesPanel() {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
                             onClick = { playing = link },
                             modifier = Modifier.weight(1f)
                         ) { Text("${link.label}  [${kindLabel(link.kind)}]") }
                         val copyUrl = link.copyUrl
-                        if (copyUrl != null && link.serverCode in setOf("PD", "MF", "MF2", "GF")) {
+                        if (copyUrl != null && link.serverCode in COPY_BUTTON_SERVERS) {
                             Button(onClick = {
                                 clipboard.setText(AnnotatedString(copyUrl))
                                 message = "تم نسخ رابط ${link.serverCode}."

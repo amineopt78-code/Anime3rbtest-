@@ -43,7 +43,9 @@ data class SourcePlayLink(
     val kind: PlayKind,
     val quality: Int?,
     val headers: Map<String, String>,
+    // Short server code when the provider has one (AnimeWitcher: PD, MF, MF2, GF...).
     val serverCode: String? = null,
+    // The server's own link as the provider published it; what the "copy" button puts on the clipboard.
     val copyUrl: String? = null
 )
 
