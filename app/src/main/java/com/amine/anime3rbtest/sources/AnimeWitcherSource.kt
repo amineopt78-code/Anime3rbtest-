@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import org.jsoup.Jsoup
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
@@ -119,9 +120,12 @@ class AnimeWitcherSource : AnimeSource {
             return@withContext SourceLinksResult(emptyList(), listOf("لا توجد سيرفرات لهذه الحلقة في AnimeWitcher."))
         }
 
+        // The four copy-able servers are always kept, even when the list is longer than MAX_SERVERS.
+        val chosen = servers.filter { isCopyable(it) } + servers.filterNot { isCopyable(it) }.take(MAX_SERVERS)
+
         val gate = Semaphore(4)
         val resolved = coroutineScope {
-            servers.take(MAX_SERVERS).map { server ->
+            chosen.map { server ->
                 async {
                     gate.withPermit {
                         try {
@@ -140,16 +144,38 @@ class AnimeWitcherSource : AnimeSource {
         val links = ArrayList<SourcePlayLink>()
         val notes = ArrayList<String>()
         resolved.forEachIndexed { index, result ->
-            val server = servers[index]
+            val server = chosen[index]
             val link = result.getOrNull()
             if (link == null) {
                 notes.add("السيرفر ${server.name}: ${result.exceptionOrNull()?.message ?: "فشل"}")
+                if (isCopyable(server)) {
+                    // Resolution failed, but the published link can still be copied.
+                    links.add(
+                        SourcePlayLink(
+                            label = "${server.name} ${server.quality.orEmpty()} (تعذّر الحل، للنسخ فقط)".replace("  ", " "),
+                            url = server.link,
+                            kind = classifyUrl(server.link),
+                            quality = qualityFromLabel(server.quality),
+                            headers = emptyMap(),
+                            serverCode = serverCode(server),
+                            copyUrl = server.link
+                        )
+                    )
+                }
             } else {
                 links.add(link)
             }
         }
-        SourceLinksResult(links.distinctBy { it.url }.sortedByDescending { it.quality ?: 0 }, notes)
+        // Keyed by server code too, so MF and MF2 never swallow each other when they share a URL.
+        SourceLinksResult(
+            links.distinctBy { (it.serverCode ?: "") + "|" + it.url }.sortedByDescending { it.quality ?: 0 },
+            notes
+        )
     }
+
+    private fun serverCode(server: RawServer): String = server.name.trim().uppercase()
+
+    private fun isCopyable(server: RawServer): Boolean = serverCode(server) in COPYABLE_SERVERS
 
     // ---------- Algolia ----------
 
@@ -315,7 +341,7 @@ class AnimeWitcherSource : AnimeSource {
     private fun resolve(server: RawServer): SourcePlayLink {
         val label = "${server.name} ${server.quality.orEmpty()}".trim()
         val quality = qualityFromLabel(server.quality)
-        val key = server.name.uppercase()
+        val key = serverCode(server)
 
         fun make(url: String, kind: PlayKind, headers: Map<String, String> = emptyMap()) =
             SourcePlayLink(label, url, kind, quality, headers, serverCode = key, copyUrl = server.link)
@@ -338,16 +364,21 @@ class AnimeWitcherSource : AnimeSource {
                 fromUrl(java.net.URL(java.net.URL(server.link), location).toString())
             }
 
+            // Observed in AnimeWitcher 1.5.2: PD links are handed to its player as-is (no host-specific code),
+            // so they are direct media URLs. Only a pixeldrain "/u/ID" page link is rewritten to the file API.
             "PD" -> {
-                val fileId = PIXELDRAIN_ID.find(server.link)?.groupValues?.get(1)
-                    ?: run {
-                        val html = http.get(server.link).requireOk("صفحة pixeldrain").body
-                        PIXELDRAIN_ID.find(html)?.groupValues?.get(1)
-                            ?: Regex("href=\"/u/([A-Za-z0-9_-]+)\"").find(html)?.groupValues?.get(1)
-                    }
-                    ?: throw SourceException("لم أجد معرّف الملف في pixeldrain.")
-                make("https://pixeldrain.com/api/file/$fileId", PlayKind.DIRECT)
+                val pageId = PIXELDRAIN_PAGE.find(server.link)?.groupValues?.get(1)
+                if (pageId != null) make("https://pixeldrain.com/api/file/$pageId", PlayKind.DIRECT)
+                else make(server.link, PlayKind.DIRECT)
             }
+
+            // Observed in AnimeWitcher 1.5.2 (MediaFireResolver): follow redirects by hand, read the page's
+            // download button, end at downloadNNNN.mediafire.com.
+            "MF", "MF2" -> make(resolveMediaFire(server.link), PlayKind.DIRECT)
+
+            // Observed in AnimeWitcher 1.5.2: GF is a gofile.io/d/<id> share page that the app hands to its
+            // separate "AW Player" app; there is no direct link to resolve here, so it stays a page link.
+            "GF" -> make(server.link, PlayKind.EMBED)
 
             "KF" -> {
                 val words = serverWords(server.name)
@@ -388,6 +419,56 @@ class AnimeWitcherSource : AnimeSource {
         }
     }
 
+    // Same steps as the app's MediaFireResolver: at most MEDIAFIRE_HOPS requests, never leave mediafire.com
+    // (except to a download host), never accept URLs with user:password.
+    private fun resolveMediaFire(start: String): String {
+        var current = start.trim().let { if (it.startsWith("//")) "https:$it" else it }
+        val seen = HashSet<String>()
+        for (hop in 0 until MEDIAFIRE_HOPS) {
+            val uri = try {
+                java.net.URI(current)
+            } catch (e: java.net.URISyntaxException) {
+                throw SourceException("رابط MediaFire غير صالح.", e)
+            }
+            if (uri.userInfo != null) throw SourceException("رابط MediaFire يحتوي بيانات دخول؛ تم رفضه.")
+            val host = uri.host?.lowercase().orEmpty()
+            if (isMediaFireDownload(host, uri.rawPath)) return current
+            if (host != "mediafire.com" && host != "www.mediafire.com" && host != "m.mediafire.com") {
+                throw SourceException("MediaFire حوّل إلى مضيف غير متوقع: $host")
+            }
+            if (!seen.add(current)) break
+
+            val reply = http.get(current, headers = mapOf("Accept" to "text/html"), followRedirects = false)
+            val next: String? = if (reply.code in 300..399) {
+                reply.header("Location")
+            } else {
+                reply.requireOk("صفحة MediaFire")
+                val doc = Jsoup.parse(reply.body, current)
+                doc.selectFirst("a#downloadButton[href], #download_link a[aria-label='Download file'][href]")
+                    ?.attr("href")
+                    ?: doc.select("a[href]").map { it.attr("href") }.firstOrNull { href ->
+                        val abs = resolveAgainst(current, href)
+                        abs != null && java.net.URI(abs).host?.let { isMediaFireDownload(it.lowercase(), java.net.URI(abs).rawPath) } == true
+                    }
+            }
+            if (next.isNullOrBlank()) {
+                throw SourceException("لم أجد زر التنزيل في صفحة MediaFire (قد يكون الملف محذوفًا أو محميًا).")
+            }
+            current = resolveAgainst(current, next)
+                ?: throw SourceException("MediaFire أعاد رابطًا غير صالح.")
+        }
+        throw SourceException("MediaFire: عدد التحويلات أكبر من المسموح ($MEDIAFIRE_HOPS).")
+    }
+
+    private fun isMediaFireDownload(host: String, rawPath: String?): Boolean =
+        MEDIAFIRE_DOWNLOAD_HOST.matches(host) && (rawPath?.length ?: 0) > 1
+
+    private fun resolveAgainst(base: String, href: String): String? = try {
+        java.net.URI(base).resolve(href.trim()).toString()
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
     private fun watchUrl(objectId: String): String = "$baseUrl/watch/${enc(objectId)}"
 
     private fun idFromWatchUrl(url: String): String =
@@ -399,6 +480,10 @@ class AnimeWitcherSource : AnimeSource {
         const val FIREBASE_PROJECT = "animewitcher-1c66d"
         const val FIREBASE_KEY = "AIzaSyAcbWRwfFNnCpoydDXlEALWnM_TYVcJOMU"
         const val MAX_SERVERS = 14
-        val PIXELDRAIN_ID = Regex("""pixeldrain\.com/(?:u|api/file)/([A-Za-z0-9_-]+)""")
+        // Servers that get a "copy link" button in the UI.
+        val COPYABLE_SERVERS = setOf("PD", "MF", "MF2", "GF")
+        val PIXELDRAIN_PAGE = Regex("""^https://(?:www\.)?pixeldrain\.com/u/([A-Za-z0-9_-]+)""")
+        val MEDIAFIRE_DOWNLOAD_HOST = Regex("""download[0-9]*\.mediafire\.com""")
+        const val MEDIAFIRE_HOPS = 6
     }
 }
