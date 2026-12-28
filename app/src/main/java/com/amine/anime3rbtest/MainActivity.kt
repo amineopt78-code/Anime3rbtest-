@@ -30,6 +30,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.amine.anime3rbtest.sources.SourcesPanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +70,8 @@ private fun Anime3rbTestApp() {
             ) {
                 Text("Anime3rb Test", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(12.dp))
+                SourcesPanel()
+                Spacer(Modifier.height(16.dp))
                 Vid3rbInspectorPanel()
                 Spacer(Modifier.height(16.dp))
                 ZipMp4TestPanel()
