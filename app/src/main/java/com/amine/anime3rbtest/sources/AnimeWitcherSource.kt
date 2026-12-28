@@ -383,9 +383,65 @@ class AnimeWitcherSource : AnimeSource {
                 }
             }
 
-            // Hosts whose link is already the page/file URL (MF, MF2, ST, MG, SF, BU, ...).
+            // MediaFire MF/MF2: resolve the published page to its temporary CDN file URL.
+            "MF", "MF2" -> make(resolveMediaFire(server.link), PlayKind.DIRECT)
+
+            // Other hosts whose link is already a page/file URL.
             else -> fromUrl(server.link)
         }
+    }
+
+    // Resolve a MediaFire share/premium page to the downloadNNNN.mediafire.com URL.
+    // Redirects are handled explicitly so the final CDN URL can be passed to ExoPlayer.
+    private fun resolveMediaFire(start: String): String {
+        var current = start.trim().let { if (it.startsWith("//")) "https:$it" else it }
+        val seen = HashSet<String>()
+        for (hop in 0 until MEDIAFIRE_HOPS) {
+            val uri = try {
+                java.net.URI(current)
+            } catch (e: java.net.URISyntaxException) {
+                throw SourceException("رابط MediaFire غير صالح.", e)
+            }
+            if (uri.userInfo != null) throw SourceException("رابط MediaFire يحتوي بيانات دخول؛ تم رفضه.")
+            val host = uri.host?.lowercase().orEmpty()
+            if (isMediaFireDownload(host, uri.rawPath)) return current
+            if (host != "mediafire.com" && host != "www.mediafire.com" && host != "m.mediafire.com") {
+                throw SourceException("MediaFire حوّل إلى مضيف غير متوقع: $host")
+            }
+            if (!seen.add(current)) break
+
+            val reply = http.get(current, headers = mapOf("Accept" to "text/html"), followRedirects = false)
+            val next: String? = if (reply.code in 300..399) {
+                reply.header("Location")
+            } else {
+                reply.requireOk("صفحة MediaFire")
+                val doc = Jsoup.parse(reply.body, current)
+                doc.selectFirst("a#downloadButton[href], #download_link a[aria-label='Download file'][href]")
+                    ?.attr("href")
+                    ?: doc.select("a[href]").map { it.attr("href") }.firstOrNull { href ->
+                        val abs = resolveAgainst(current, href)
+                        abs != null && runCatching {
+                            val candidate = java.net.URI(abs)
+                            isMediaFireDownload(candidate.host?.lowercase().orEmpty(), candidate.rawPath)
+                        }.getOrDefault(false)
+                    }
+            }
+            if (next.isNullOrBlank()) {
+                throw SourceException("لم أجد زر التنزيل في صفحة MediaFire (قد يكون الملف محذوفًا أو محميًا).")
+            }
+            current = resolveAgainst(current, next)
+                ?: throw SourceException("MediaFire أعاد رابطًا غير صالح.")
+        }
+        throw SourceException("MediaFire: عدد التحويلات أكبر من المسموح ($MEDIAFIRE_HOPS).")
+    }
+
+    private fun isMediaFireDownload(host: String, rawPath: String?): Boolean =
+        MEDIAFIRE_DOWNLOAD_HOST.matches(host) && (rawPath?.length ?: 0) > 1
+
+    private fun resolveAgainst(base: String, href: String): String? = try {
+        java.net.URI(base).resolve(href.trim()).toString()
+    } catch (e: IllegalArgumentException) {
+        null
     }
 
     private fun watchUrl(objectId: String): String = "$baseUrl/watch/${enc(objectId)}"
@@ -400,5 +456,7 @@ class AnimeWitcherSource : AnimeSource {
         const val FIREBASE_KEY = "AIzaSyAcbWRwfFNnCpoydDXlEALWnM_TYVcJOMU"
         const val MAX_SERVERS = 14
         val PIXELDRAIN_ID = Regex("""pixeldrain\.com/(?:u|api/file)/([A-Za-z0-9_-]+)""")
+        val MEDIAFIRE_DOWNLOAD_HOST = Regex("""download[0-9]*\.mediafire\.com""")
+        const val MEDIAFIRE_HOPS = 6
     }
 }
