@@ -318,7 +318,7 @@ class AnimeWitcherSource : AnimeSource {
         val key = server.name.uppercase()
 
         fun make(url: String, kind: PlayKind, headers: Map<String, String> = emptyMap()) =
-            SourcePlayLink(label, url, kind, quality, headers)
+            SourcePlayLink(label, url, kind, quality, headers, serverCode = key, copyUrl = server.link)
 
         fun fromUrl(url: String, headers: Map<String, String> = emptyMap()) = make(url, classifyUrl(url), headers)
 

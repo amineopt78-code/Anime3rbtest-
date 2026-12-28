@@ -34,6 +34,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -62,6 +64,7 @@ fun SourcesPanel() {
     var linksResult by remember { mutableStateOf<SourceLinksResult?>(null) }
     var playing by remember { mutableStateOf<SourcePlayLink?>(null) }
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     // Bumped on every new request or source switch; answers from older requests are dropped.
     val ticket = remember { intArrayOf(0) }
     val source = sources.first { it.id == selectedId }
@@ -241,10 +244,23 @@ fun SourcesPanel() {
                     style = MaterialTheme.typography.titleSmall
                 )
                 found.links.forEach { link ->
-                    OutlinedButton(
-                        onClick = { playing = link },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("${link.label}  [${kindLabel(link.kind)}]") }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { playing = link },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("${link.label}  [${kindLabel(link.kind)}]") }
+                        val copyUrl = link.copyUrl
+                        if (copyUrl != null && link.serverCode in setOf("PD", "MF", "MF2", "GF")) {
+                            Button(onClick = {
+                                clipboard.setText(AnnotatedString(copyUrl))
+                                message = "تم نسخ رابط ${link.serverCode}."
+                            }) { Text("نسخ") }
+                        }
+                    }
                 }
                 found.notes.forEach { note ->
                     Text("• $note", style = MaterialTheme.typography.bodySmall)
